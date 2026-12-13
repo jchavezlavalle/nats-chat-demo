@@ -1,0 +1,8 @@
+# Alternativa a nats-server.exe si tienes Docker funcionando
+services:
+  nats:
+    image: nats:latest
+    command: ["-c", "/etc/nats/nats-server.conf"]
+    ports: ["4222:4222", "8222:8222", "8080:8080"]
+    volumes:
+      - ./server/nats-server.conf:/etc/nats/nats-server.conf:ro

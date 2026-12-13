@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NATS Chat Demo</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --text:#1c1e21; --muted:#7a828c; --accent:#2563eb; --border:#e1e4e8; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#14171a; --card:#1d2125; --text:#e6e8eb; --muted:#8b949e; --accent:#60a5fa; --border:#2d333b; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family:system-ui,sans-serif; }
+  main { max-width:820px; margin:1.5rem auto; padding:0 1rem; }
+  header { display:flex; justify-content:space-between; align-items:center; }
+  h1 { font-size:1.2rem; margin:0; }
+  #status { font-size:.85rem; color:var(--muted); }
+  .bar { display:flex; gap:.5rem; margin:1rem 0; flex-wrap:wrap; }
+  input, button { padding:.55rem .7rem; font-size:.95rem; border:1px solid var(--border);
+    border-radius:8px; background:var(--card); color:var(--text); }
+  button { background:var(--accent); color:#fff; border:0; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:default; }
+  .layout { display:grid; grid-template-columns:1fr 170px; gap:1rem; }
+  #log, #online { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:.7rem; }
+  #log { height:380px; overflow-y:auto; }
+  #online h3 { margin:0 0 .5rem; font-size:.8rem; color:var(--muted); text-transform:uppercase; }
+  #online div { font-size:.9rem; margin:.2rem 0; }
+  .msg { margin:.35rem 0; line-height:1.35; }
+  .msg b { color:var(--accent); }
+  .msg.me b { color:var(--text); }
+  .msg.bot { background:rgba(37,99,235,.08); border-radius:6px; padding:2px 6px; }
+  .sys { color:var(--muted); font-style:italic; font-size:.85rem; }
+  .send { display:flex; gap:.5rem; margin-top:.7rem; }
+  #text { flex:1; }
+  small { color:var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>💬 NATS Chat Demo</h1>
+    <span id="status">conectando…</span>
+  </header>
+
+  <div class="bar">
+    <input id="user" placeholder="usuario" size="12">
+    <input id="room" value="general" placeholder="sala" size="12">
+    <button id="join" disabled>Entrar</button>
+  </div>
+
+  <div class="layout">
+    <div id="log"></div>
+    <aside id="online"><h3>En línea</h3><div id="users"></div></aside>
+  </div>
+
+  <div class="send">
+    <input id="text" placeholder="Escribe un mensaje o !ayuda para el bot" disabled>
+    <button id="send" disabled>Enviar</button>
+  </div>
+  <p><small>Subjects: <code>chat.&lt;sala&gt;</code> · <code>presence.&lt;sala&gt;</code> · <code>history.&lt;sala&gt;</code> (request/reply)</small></p>
+</main>
+
+<script type="module">
+import { connect } from "https://cdn.jsdelivr.net/npm/nats.ws@1.29.2/esm/nats.js";
+
+const $ = (id) => document.getElementById(id);
+const enc = new TextEncoder(), dec = new TextDecoder();
+const WS_URL = "ws://127.0.0.1:8080";
+
+$("user").value = "user" + Math.floor(Math.random() * 100);
+
+const seen = new Set();
+const online = new Map(); // usuario -> última vez visto
+let nc, room = null, subs = [], heartbeat = null;
+
+function addLog(text, cls = "", who = null) {
+  const d = document.createElement("div");
+  d.className = "msg " + cls;
+  if (who) { const b = document.createElement("b"); b.textContent = who + ": "; d.append(b); }
+  d.append(document.createTextNode(text));
+  $("log").append(d);
+  $("log").scrollTop = $("log").scrollHeight;
+}
+
+function render(msg) {
+  if (seen.has(msg.id)) return;
+  seen.add(msg.id);
+  const mine = msg.user === $("user").value;
+  const isBot = msg.user.includes("bot");
+  addLog(msg.text, (mine ? "me " : "") + (isBot ? "bot" : ""), mine ? "yo" : msg.user);
+}
+
+function renderOnline() {
+  const now = Date.now();
+  for (const [u, t] of online) if (now - t > 10000) online.delete(u);
+  $("users").replaceChildren(...[...online.keys()].sort().map((u) => {
+    const d = document.createElement("div");
+    d.textContent = "🟢 " + u;
+    return d;
+  }));
+}
+setInterval(renderOnline, 2000);
+
+async function pump(sub, handler) {
+  for await (const m of sub) {
+    try { handler(JSON.parse(dec.decode(m.data))); } catch {}
+  }
+}
+
+async function join() {
+  subs.forEach((s) => s.unsubscribe());
+  subs = [];
+  clearInterval(heartbeat);
+  online.clear(); seen.clear();
+  $("log").replaceChildren();
+
+  room = $("room").value.trim() || "general";
+  const user = $("user").value.trim() || "anon";
+
+  const chat = nc.subscribe(`chat.${room}`);
+  const pres = nc.subscribe(`presence.${room}`);
+  subs = [chat, pres];
+  pump(chat, render);
+  pump(pres, (p) => { online.set(p.user, Date.now()); renderOnline(); });
+
+  const beat = () => nc.publish(`presence.${room}`, enc.encode(JSON.stringify({ user })));
+  beat();
+  heartbeat = setInterval(beat, 4000);
+
+  addLog(`Entraste a la sala "${room}"`, "sys");
+
+  // Historial por request/reply: lo contesta el bot
+  try {
+    const r = await nc.request(`history.${room}`, enc.encode(""), { timeout: 1500 });
+    const old = JSON.parse(dec.decode(r.data));
+    if (old.length) addLog(`— historial (${old.length}) —`, "sys");
+    old.forEach(render);
+  } catch {
+    addLog("(sin historial: ¿está corriendo el bot?)", "sys");
+  }
+
+  $("text").disabled = $("send").disabled = false;
+  $("text").focus();
+}
+
+function send() {
+  const text = $("text").value.trim();
+  if (!text || !room) return;
+  nc.publish(`chat.${room}`, enc.encode(JSON.stringify({
+    id: crypto.randomUUID(), user: $("user").value.trim() || "anon", text, ts: Date.now(),
+  })));
+  $("text").value = "";
+}
+
+$("join").onclick = join;
+$("send").onclick = send;
+$("text").onkeydown = (e) => { if (e.key === "Enter") send(); };
+
+try {
+  nc = await connect({ servers: WS_URL });
+  $("status").textContent = "🟢 conectado";
+  $("join").disabled = false;
+  nc.closed().then(() => { $("status").textContent = "🔴 desconectado"; });
+} catch (e) {
+  $("status").textContent = "🔴 no se pudo conectar a " + WS_URL;
+}
+</script>
+</body>
+</html>
