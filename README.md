@@ -72,7 +72,7 @@ Con Docker, en vez del Panel 1: `docker compose up -d`.
 5. En la terminal:
    ```powershell
    nats sub "chat.>"      # escucha todas las salas
-   nats pub chat.general '{"id":"x1","user":"terminal","text":"hola desde terminal"}'
+   nats pub chat.general '{"id":"x1","user":"terminal","text":"hola desde la terminal"}'
    ```
    (el `id` debe ser único en cada mensaje)
 6. Mira las conexiones en vivo: http://127.0.0.1:8222/connz
