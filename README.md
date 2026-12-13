@@ -5,8 +5,7 @@
 Mini proyecto para demostrar NATS: un chat en el navegador (WebSocket), un bot en Node y clientes
 desde la terminal, todos comunicándose a través del mismo servidor.
 
-
-![alt text](image.png)
+![alt text](image-1.png)
 
 ## Componentes 
 ```
