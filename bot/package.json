@@ -3,6 +3,15 @@
   "version": "1.0.0",
   "type": "module",
   "private": true,
-  "scripts": { "start": "node bot.mjs" },
-  "dependencies": { "nats": "^2.28.2" }
+  "scripts": {
+    "start": "node bot.mjs"
+  },
+  "dependencies": {
+    "nats": "^2.29.3"
+  },
+  "main": "index.js",
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "description": ""
 }

@@ -1,0 +1,21 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nats-chat-bot
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: nats-chat-bot
+  template:
+    metadata:
+      labels:
+        app: nats-chat-bot
+    spec:
+      containers:
+        - name: bot
+          image: nats-chat-bot:latest
+          imagePullPolicy: Never
+          env:
+            - name: NATS_URL
+              value: "nats://nats:4222"
